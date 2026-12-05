@@ -12,6 +12,9 @@ const ROW_STEP: Record<string, (index: number, count: number) => number> = {
 const EDGE: Record<string, 'end' | 'start'> = { End: 'end', Home: 'start' }
 const EDGE_WAIT_FRAMES = 10
 
+// Each key press supersedes a Home or End still waiting for its list to reach the edge.
+let keyPresses = 0
+
 function rowButtons(container: HTMLElement) {
   return [...container.querySelectorAll<HTMLElement>('[data-slot="row-button"]')].filter(
     row => !row.closest('[hidden]')
@@ -27,6 +30,7 @@ export function moveRowFocus(event: KeyboardEvent<HTMLElement>) {
     return
   }
 
+  const press = ++keyPresses
   const container = event.currentTarget
   const rows = rowButtons(container)
   const next = rows[step(rows.indexOf(target), rows.length)]
@@ -40,17 +44,19 @@ export function moveRowFocus(event: KeyboardEvent<HTMLElement>) {
     event.preventDefault()
     scroller.scrollTop = edge === 'end' ? scroller.scrollHeight : 0
     // The window follows the scroll over the next frames: wait (a few frames at most) until it
-    // reaches that edge, then focus the edge row. Focus moving anywhere first (a click, Tab,
-    // another key) cancels it.
+    // reaches that edge, then focus the edge row. Focus moving anywhere first (a click, Tab) or
+    // another arrow, Home or End press cancels it.
     const doc = container.ownerDocument
-    let moved = false
+    let focusMoved = false
 
     const onFocus = () => {
-      moved = true
+      focusMoved = true
     }
 
     const focusEdge = (frames: number) =>
       requestAnimationFrame(() => {
+        const moved = focusMoved || press !== keyPresses
+
         if (!moved && windowed.hasAttribute(`data-clipped-${edge}`) && frames > 0) {
           focusEdge(frames - 1)
 

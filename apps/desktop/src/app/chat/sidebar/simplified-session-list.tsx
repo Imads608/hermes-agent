@@ -779,7 +779,7 @@ export function SimplifiedSessionList({
     // near the sidebar's viewport mount (the drag context still holds every key).
     const list =
       rows.length > WINDOW_ROWS_AT ? (
-        <WindowedRows count={rows.length} getKey={index => keys[index]} renderRow={renderRow} />
+        <WindowedRows keys={keys} renderRow={renderRow} />
       ) : (
         rows.map((_, index) => renderRow(index))
       )

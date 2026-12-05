@@ -1,10 +1,14 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, type ReactNode, useContext, useLayoutEffect, useRef, useState } from 'react'
 
 /** Lists up to this many rows render every row; longer ones mount only what the sidebar shows. */
 export const WINDOW_ROWS_AT = 60
 
 const OVERSCAN_ROWS = 12
+
+/** The chat the sidebar is asked to bring into view (resuming a pinned chat): a windowed list
+ *  holding it scrolls it into its window, where the reveal's own DOM lookup can find it. */
+export const RevealRowContext = createContext<string | null>(null)
 const ROW_ESTIMATE_PX = 40
 
 export function scrollParent(node: HTMLElement | null): HTMLElement | null {
@@ -25,15 +29,16 @@ export function scrollParent(node: HTMLElement | null): HTMLElement | null {
  * and below, so row styles, hover, drag transforms and the parent's gap behave as before.
  */
 export function WindowedRows({
-  count,
-  getKey,
+  keys,
   renderRow
 }: {
-  count: number
-  getKey: (index: number) => string
+  keys: readonly string[]
   renderRow: (index: number) => ReactNode
 }) {
   const listRef = useRef<HTMLDivElement>(null)
+  const count = keys.length
+  const getKey = useStableKeyGetter(keys)
+  const reveal = useContext(RevealRowContext)
   const [scroller, setScroller] = useState<HTMLElement | null>(null)
   const [scrollMargin, setScrollMargin] = useState(0)
   const [gap, setGap] = useState(0)
@@ -62,16 +67,23 @@ export function WindowedRows({
     setGap(parseFloat(getComputedStyle(list).rowGap) || 0)
     sync()
     // Sections are the scroller's children: watch each one's size. A section added, removed or
-    // reordered (an open project moving above this list) resizes nothing, so watch the DOM too.
+    // reordered (an open project moving above this list) resizes nothing, so watch the DOM too,
+    // except this list's own rows mounting as it scrolls.
     const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync)
 
     const watch = () => {
+      sizes?.disconnect()
+
       for (const child of parent.children) {
         sizes?.observe(child)
       }
     }
 
-    const moves = new MutationObserver(() => {
+    const moves = new MutationObserver(records => {
+      if (records.every(record => list.contains(record.target))) {
+        return
+      }
+
       watch()
       sync()
     })
@@ -97,6 +109,17 @@ export function WindowedRows({
     scrollMargin
   })
 
+  // Asked to reveal one of this list's chats that is not mounted: scroll it into the window.
+  useLayoutEffect(() => {
+    const index = reveal === null ? -1 : keys.indexOf(reveal)
+
+    if (index >= 0 && scroller && !listRef.current?.querySelector(`[data-index="${index}"]`)) {
+      virtualizer.scrollToIndex(index, { align: 'center' })
+    }
+    // Only a new reveal request (or this list finding its scroller) asks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal, scroller])
+
   const items = virtualizer.getVirtualItems()
   const first = items[0]
   const last = items[items.length - 1]
@@ -118,4 +141,18 @@ export function WindowedRows({
       ))}
     </div>
   )
+}
+
+/** One key getter per distinct key order: the virtualizer rebuilds every row's measurement when
+ *  its getter changes, and the list re-renders (status dots, the minute clock) far more often than
+ *  its chats change. */
+function useStableKeyGetter(keys: readonly string[]) {
+  const latest = useRef<{ getter: (index: number) => string; keys: readonly string[] } | null>(null)
+  const prev = latest.current
+
+  if (!prev || prev.keys.length !== keys.length || prev.keys.some((key, index) => key !== keys[index])) {
+    latest.current = { getter: index => keys[index], keys }
+  }
+
+  return latest.current!.getter
 }
