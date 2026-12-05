@@ -7,7 +7,7 @@ export const WINDOW_ROWS_AT = 60
 const OVERSCAN_ROWS = 12
 const ROW_ESTIMATE_PX = 40
 
-function scrollParent(node: HTMLElement | null): HTMLElement | null {
+export function scrollParent(node: HTMLElement | null): HTMLElement | null {
   for (let el = node?.parentElement ?? null; el; el = el.parentElement) {
     const { overflowY } = getComputedStyle(el)
 
@@ -38,8 +38,8 @@ export function WindowedRows({
   const [scrollMargin, setScrollMargin] = useState(0)
   const [gap, setGap] = useState(0)
 
-  // Where this list starts inside its scroller: anything above it (other agents, projects opening
-  // or closing) moves it, so re-read it when a section resizes or the scroller scrolls.
+  // Where this list starts inside its scroller: anything above it (other agents, projects opening,
+  // closing or moving) moves it, so re-read it when a section resizes or the scroller's DOM changes.
   useLayoutEffect(() => {
     const list = listRef.current
     const parent = scroller ?? scrollParent(list)
@@ -61,18 +61,27 @@ export function WindowedRows({
 
     setGap(parseFloat(getComputedStyle(list).rowGap) || 0)
     sync()
-    // Sections above are siblings in the scroller: watch each one's size, and re-read on scroll
-    // for sections added since.
-    parent.addEventListener('scroll', sync, { passive: true })
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync)
+    // Sections are the scroller's children: watch each one's size. A section added, removed or
+    // reordered (an open project moving above this list) resizes nothing, so watch the DOM too.
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync)
 
-    for (const child of parent.children) {
-      observer?.observe(child)
+    const watch = () => {
+      for (const child of parent.children) {
+        sizes?.observe(child)
+      }
     }
 
+    const moves = new MutationObserver(() => {
+      watch()
+      sync()
+    })
+
+    watch()
+    moves.observe(parent, { childList: true, subtree: true })
+
     return () => {
-      parent.removeEventListener('scroll', sync)
-      observer?.disconnect()
+      moves.disconnect()
+      sizes?.disconnect()
     }
   }, [scroller])
 
@@ -96,6 +105,8 @@ export function WindowedRows({
 
   return (
     <div
+      data-clipped-end={last && last.index < count - 1 ? '' : undefined}
+      data-clipped-start={first && first.index > 0 ? '' : undefined}
       data-slot="windowed-rows"
       ref={listRef}
       style={{ display: 'flex', flexDirection: 'column', gap: 'inherit', paddingBottom, paddingTop }}
