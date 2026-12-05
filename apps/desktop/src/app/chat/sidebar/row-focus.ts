@@ -40,20 +40,33 @@ export function moveRowFocus(event: KeyboardEvent<HTMLElement>) {
     event.preventDefault()
     scroller.scrollTop = edge === 'end' ? scroller.scrollHeight : 0
     // The window follows the scroll over the next frames: wait (a few frames at most) until it
-    // reaches that edge, then focus the edge row.
+    // reaches that edge, then focus the edge row. Focus moving anywhere first (a click, Tab,
+    // another key) cancels it.
+    const doc = container.ownerDocument
+    let moved = false
+
+    const onFocus = () => {
+      moved = true
+    }
+
     const focusEdge = (frames: number) =>
       requestAnimationFrame(() => {
-        if (windowed.hasAttribute(`data-clipped-${edge}`) && frames > 0) {
+        if (!moved && windowed.hasAttribute(`data-clipped-${edge}`) && frames > 0) {
           focusEdge(frames - 1)
 
           return
         }
 
-        const settled = rowButtons(container)
+        doc.removeEventListener('focusin', onFocus)
 
-        settled[edge === 'end' ? settled.length - 1 : 0]?.focus()
+        if (!moved) {
+          const settled = rowButtons(container)
+
+          settled[edge === 'end' ? settled.length - 1 : 0]?.focus()
+        }
       })
 
+    doc.addEventListener('focusin', onFocus)
     focusEdge(EDGE_WAIT_FRAMES)
 
     return
