@@ -75,6 +75,8 @@ export function moveRowFocus(event: KeyboardEvent<HTMLElement>) {
         }
 
         if (!moved) {
+          // Normally the edge row; if the window has not reached the edge within the wait, the
+          // mounted row nearest it, since the row that had focus may have unmounted with the scroll.
           const settled = rowButtons(container)
 
           settled[edge === 'end' ? settled.length - 1 : 0]?.focus()
@@ -91,7 +93,9 @@ export function moveRowFocus(event: KeyboardEvent<HTMLElement>) {
     event.preventDefault()
     next.focus()
   } else if (superseded) {
-    // A key that stays on the focused row undoes the pending scroll, so that row stays mounted.
+    // A key that stays on the focused row undoes the pending scroll, so that row stays mounted;
+    // the key's own scrolling would move it again.
+    event.preventDefault()
     superseded.scroller.scrollTop = superseded.scrollTop
   }
 }

@@ -186,7 +186,8 @@ it('a pending End gives way to a later Home that moves nothing', async () => {
   first.focus()
   fireEvent.keyDown(first, { key: 'End' })
   // Home on the first row: focus is already there, so no focus event says the user moved on.
-  fireEvent.keyDown(first, { key: 'Home' })
+  // fireEvent returns false when the handler took the key from the browser.
+  expect(fireEvent.keyDown(first, { key: 'Home' })).toBe(false)
   act(() => {
     fireEvent.scroll(scroller)
   })
