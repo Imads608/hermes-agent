@@ -14,6 +14,8 @@ const EDGE_WAIT_FRAMES = 10
 
 // Each key press supersedes a Home or End still waiting for its list to reach the edge.
 let keyPresses = 0
+// That pending Home or End: the scroller it moved and where it was before.
+let pendingEdge: { scrollTop: number; scroller: HTMLElement } | null = null
 
 function rowButtons(container: HTMLElement) {
   return [...container.querySelectorAll<HTMLElement>('[data-slot="row-button"]')].filter(
@@ -34,6 +36,8 @@ export function moveRowFocus(event: KeyboardEvent<HTMLElement>) {
   const container = event.currentTarget
   const rows = rowButtons(container)
   const next = rows[step(rows.indexOf(target), rows.length)]
+  const superseded = pendingEdge
+  pendingEdge = null
   // A long list mounts only the rows near the viewport: Home or End landing in one that stops
   // short of that edge scrolls there first, then focuses the edge row once it mounts.
   const edge = EDGE[event.key]
@@ -42,6 +46,7 @@ export function moveRowFocus(event: KeyboardEvent<HTMLElement>) {
 
   if (windowed && scroller) {
     event.preventDefault()
+    pendingEdge = { scrollTop: superseded?.scrollTop ?? scroller.scrollTop, scroller }
     scroller.scrollTop = edge === 'end' ? scroller.scrollHeight : 0
     // The window follows the scroll over the next frames: wait (a few frames at most) until it
     // reaches that edge, then focus the edge row. Focus moving anywhere first (a click, Tab) or
@@ -65,6 +70,10 @@ export function moveRowFocus(event: KeyboardEvent<HTMLElement>) {
 
         doc.removeEventListener('focusin', onFocus)
 
+        if (press === keyPresses) {
+          pendingEdge = null
+        }
+
         if (!moved) {
           const settled = rowButtons(container)
 
@@ -81,5 +90,8 @@ export function moveRowFocus(event: KeyboardEvent<HTMLElement>) {
   if (next && next !== target) {
     event.preventDefault()
     next.focus()
+  } else if (superseded) {
+    // A key that stays on the focused row undoes the pending scroll, so that row stays mounted.
+    superseded.scroller.scrollTop = superseded.scrollTop
   }
 }

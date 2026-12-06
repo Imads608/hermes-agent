@@ -6,9 +6,11 @@ export const WINDOW_ROWS_AT = 60
 
 const OVERSCAN_ROWS = 12
 
-/** The chat the sidebar is asked to bring into view (resuming a pinned chat): a windowed list
- *  holding it scrolls it into its window, where the reveal's own DOM lookup can find it. */
-export const RevealRowContext = createContext<string | null>(null)
+/** The sidebar's request to bring a chat into view (resuming a pinned chat): a windowed list holding
+ *  it scrolls it into its window, where the reveal's own DOM lookup can find it. Each request object
+ *  is acted on once, so a repeat of the same chat is a new request and a remounted list ignores an old one. */
+export const RevealRowContext = createContext<{ key: string } | null>(null)
+const revealsHandled = new WeakSet<object>()
 const ROW_ESTIMATE_PX = 40
 
 export function scrollParent(node: HTMLElement | null): HTMLElement | null {
@@ -79,8 +81,10 @@ export function WindowedRows({
       }
     }
 
+    // Rows mounting inside any windowed list move nothing outside it; a section they resize is
+    // caught by the size watch.
     const moves = new MutationObserver(records => {
-      if (records.every(record => list.contains(record.target))) {
+      if (records.every(insideWindowedRows)) {
         return
       }
 
@@ -111,9 +115,15 @@ export function WindowedRows({
 
   // Asked to reveal one of this list's chats that is not mounted: scroll it into the window.
   useLayoutEffect(() => {
-    const index = reveal === null ? -1 : keys.indexOf(reveal)
+    const index = reveal && scroller && !revealsHandled.has(reveal) ? keys.indexOf(reveal.key) : -1
 
-    if (index >= 0 && scroller && !listRef.current?.querySelector(`[data-index="${index}"]`)) {
+    if (index < 0) {
+      return
+    }
+
+    revealsHandled.add(reveal!)
+
+    if (!listRef.current?.querySelector(`[data-index="${index}"]`)) {
       virtualizer.scrollToIndex(index, { align: 'center' })
     }
     // Only a new reveal request (or this list finding its scroller) asks again.
@@ -141,6 +151,12 @@ export function WindowedRows({
       ))}
     </div>
   )
+}
+
+function insideWindowedRows(record: MutationRecord) {
+  const target = record.target instanceof Element ? record.target : record.target.parentElement
+
+  return Boolean(target?.closest('[data-slot="windowed-rows"]'))
 }
 
 /** One key getter per distinct key order: the virtualizer rebuilds every row's measurement when

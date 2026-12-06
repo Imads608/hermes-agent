@@ -191,31 +191,38 @@ it('a pending End gives way to a later Home that moves nothing', async () => {
     fireEvent.scroll(scroller)
   })
 
-  await waitFor(() => expect(rowKeys(container)).toContain(sessionRowKey(sessions[499])))
   await act(async () => {
     await new Promise(resolve => setTimeout(resolve, 100))
   })
-  // Row 1 unmounted with the scroll; what matters is that End did not take focus to the end.
-  expect(window.document.activeElement?.closest<HTMLElement>('[data-session-key]')?.dataset.sessionKey).not.toBe(
-    sessionRowKey(sessions[499])
-  )
+  // Home undid End's scroll: the first chat stayed mounted and kept focus.
+  expect(scroller.scrollTop).toBe(0)
+  expect(window.document.activeElement).toBe(first)
 })
 
 it('re-reads where the list starts when a section above it changes height', async () => {
-  const resized: Array<(entries: ResizeObserverEntry[]) => void> = []
+  const observers = new Set<{ callback: (entries: ResizeObserverEntry[]) => void; targets: Set<Element> }>()
   vi.stubGlobal(
     'ResizeObserver',
     class {
+      private readonly entry: { callback: (entries: ResizeObserverEntry[]) => void; targets: Set<Element> }
       constructor(callback: (entries: ResizeObserverEntry[]) => void) {
-        resized.push(callback)
+        this.entry = { callback, targets: new Set() }
+        observers.add(this.entry)
       }
-      disconnect() {}
-      observe() {}
-      unobserve() {}
+      disconnect() {
+        this.entry.targets.clear()
+      }
+      observe(target: Element) {
+        this.entry.targets.add(target)
+      }
+      unobserve(target: Element) {
+        this.entry.targets.delete(target)
+      }
     }
   )
   let sectionAbove = 0
   const { host, scroller } = layOut(() => sectionAbove - scroller.scrollTop)
+  const section = scroller.insertBefore(window.document.createElement('div'), host)
   const sessions = longList()
   const { container } = mount(sessions, { container: host })
 
@@ -225,9 +232,11 @@ it('re-reads where the list starts when a section above it changes height', asyn
   })
   await waitFor(() => expect(rowKeys(container)).not.toContain(sessionRowKey(sessions[0])))
 
-  // A section above grows by 4,000px in place: no DOM changes, only a resize.
+  // The section above grows by 4,000px in place: no DOM changes, only a resize of that section.
   sectionAbove = 4000
-  act(() => resized.forEach(notify => notify([])))
+  const watching = [...observers].filter(observer => observer.targets.has(section))
+  expect(watching.length).toBeGreaterThan(0)
+  act(() => watching.forEach(observer => observer.callback([])))
 
   await waitFor(() => expect(rowKeys(container)[0]).toBe(sessionRowKey(sessions[0])))
 })
@@ -240,11 +249,37 @@ it('scrolls a chat the sidebar asks to reveal into the window of a long list', a
   }) as typeof scroller.scrollTo
   const sessions = longList()
   const target = sessionRowKey(sessions[400])
+  let request = { key: target }
 
-  const { container } = mount(sessions, {
+  const { container, rerender } = mount(sessions, {
     container: host,
-    wrapper: ({ children }) => <RevealRowContext.Provider value={target}>{children}</RevealRowContext.Provider>
+    wrapper: ({ children }) => <RevealRowContext.Provider value={request}>{children}</RevealRowContext.Provider>
   })
 
+  await waitFor(() => expect(rowKeys(container)).toContain(target))
+
+  // Scrolled back to the top, the same chat asked for again is a new request.
+  scroller.scrollTo({ top: 0 })
+  await waitFor(() => expect(rowKeys(container)).not.toContain(target))
+  request = { key: target }
+  rerender(
+    <MemoryRouter>
+      <StableNavigateProvider>
+        <RootTooltipProvider>
+          <SimplifiedSessionList
+            activeSessionId={null}
+            ambiguousIds={new Set()}
+            onArchiveSession={noop}
+            onBranchSession={noop}
+            onDeleteSession={noop}
+            onResumeSession={noop}
+            onUpdate={noop}
+            pinnedIds={new Set()}
+            sessions={sessions}
+          />
+        </RootTooltipProvider>
+      </StableNavigateProvider>
+    </MemoryRouter>
+  )
   await waitFor(() => expect(rowKeys(container)).toContain(target))
 })

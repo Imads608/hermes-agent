@@ -300,7 +300,7 @@ export function SimplifiedAgentList(props: SimplifiedAgentListProps) {
       />
       {/* Hidden, not unmounted: the scroller owns restored position and reveal listeners. */}
       <div className="portal-section-body" hidden={!open}>
-        <RevealRowContext.Provider value={props.revealSession?.key ?? null}>
+        <RevealRowContext.Provider value={props.revealSession ?? null}>
           <PortalAgentGroups
             {...props}
             newAgent={offers}
